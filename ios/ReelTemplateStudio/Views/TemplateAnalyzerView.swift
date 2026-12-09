@@ -201,7 +201,7 @@ struct TemplateAnalyzerView: View {
                 Button {
                     openEditor = true
                 } label: {
-                    Label("Open VN Editor", systemImage: "slider.horizontal.3")
+                    Label("Open Editor", systemImage: "slider.horizontal.3")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
