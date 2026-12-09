@@ -178,11 +178,16 @@ final class ShaadiVideoCompositor: NSObject, AVVideoCompositing {
     }
     
     private func imageOrientationTransform(for preferred: CGAffineTransform, extent: CGRect) -> CGAffineTransform {
-        // Map video track preferredTransform into CoreImage coordinates
-        // Standard portrait iPhone video has preferredTransform rotating 90 deg
-        let rect = extent.applying(preferred)
-        let t = preferred.concatenating(CGAffineTransform(translationX: -rect.origin.x, y: -rect.origin.y))
-        return t
+        // preferredTransform is in UIKit top-left (Y-down) coordinates, while CIImage is bottom-left (Y-up).
+        // Flip Y -> apply preferredTransform -> normalize origin -> flip Y back.
+        let toUIKit = CGAffineTransform(translationX: 0, y: extent.height).scaledBy(x: 1, y: -1)
+        let uiKitRect = extent.applying(preferred)
+        let normalize = CGAffineTransform(translationX: -uiKitRect.origin.x, y: -uiKitRect.origin.y)
+        let backToCI = CGAffineTransform(translationX: 0, y: uiKitRect.height).scaledBy(x: 1, y: -1)
+        return toUIKit
+            .concatenating(preferred)
+            .concatenating(normalize)
+            .concatenating(backToCI)
     }
     
     private func applyColorPipeline(
