@@ -642,6 +642,18 @@ struct ProjectEditorView: View {
                     ), in: 0.30...30.0, step: 0.10)
                     .font(.caption)
                     
+                    HStack {
+                        Text("Shot Layout:")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Picker("Layout", selection: $template.slots[idx].layout) {
+                            ForEach(ShotLayoutMode.allCases) { m in
+                                Text(m.rawValue).tag(m)
+                            }
+                        }
+                        .font(.caption2)
+                    }
+                    
                     if let totalDur = slot.assignedVideoDuration {
                         let maxStart = max(0.0, totalDur - slot.duration)
                         if maxStart > 0.05 {

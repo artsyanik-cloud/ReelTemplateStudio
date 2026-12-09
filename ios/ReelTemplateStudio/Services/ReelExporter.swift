@@ -34,6 +34,7 @@ final class ShaadiVideoInstruction: NSObject, AVVideoCompositionInstructionProto
     let renderSize: CGSize
     let effect: ClipEffectType
     let transition: TransitionType
+    let layout: ShotLayoutMode
     let colorGrade: ColorGradePreset
     let colorAdjust: ColorAdjustSettings
     
@@ -44,6 +45,7 @@ final class ShaadiVideoInstruction: NSObject, AVVideoCompositionInstructionProto
         renderSize: CGSize,
         effect: ClipEffectType,
         transition: TransitionType,
+        layout: ShotLayoutMode,
         colorGrade: ColorGradePreset,
         colorAdjust: ColorAdjustSettings
     ) {
@@ -54,6 +56,7 @@ final class ShaadiVideoInstruction: NSObject, AVVideoCompositionInstructionProto
         self.renderSize = renderSize
         self.effect = effect
         self.transition = transition
+        self.layout = layout
         self.colorGrade = colorGrade
         self.colorAdjust = colorAdjust
     }
@@ -125,7 +128,7 @@ final class ShaadiVideoCompositor: NSObject, AVVideoCompositing {
             xform = xform.concatenating(CGAffineTransform(translationX: targetSize.width * CGFloat(t), y: 0))
         }
         
-        image = oriented.transformed(by: xform).cropped(to: CGRect(origin: .zero, size: targetSize))
+        image = oriented.transformed(by: xform).cropped(to: cropRect(for: inst.layout, in: targetSize))
         
         // 3. Apply Color Grade Preset + Manual Color Adjust
         image = applyColorPipeline(image, grade: inst.colorGrade, adjust: inst.colorAdjust, effect: inst.effect, size: targetSize)
@@ -162,6 +165,17 @@ final class ShaadiVideoCompositor: NSObject, AVVideoCompositing {
     }
     
     func cancelAllPendingVideoCompositionRequests() {}
+    
+    private func cropRect(for layout: ShotLayoutMode, in size: CGSize) -> CGRect {
+        switch layout {
+        case .full: return CGRect(origin: .zero, size: size)
+        case .splitTop3: return CGRect(x: 0, y: size.height * 2 / 3, width: size.width, height: size.height / 3)
+        case .splitMid3: return CGRect(x: 0, y: size.height / 3, width: size.width, height: size.height / 3)
+        case .splitBot3: return CGRect(x: 0, y: 0, width: size.width, height: size.height / 3)
+        case .splitTop2: return CGRect(x: 0, y: size.height / 2, width: size.width, height: size.height / 2)
+        case .splitBot2: return CGRect(x: 0, y: 0, width: size.width, height: size.height / 2)
+        }
+    }
     
     private func imageOrientationTransform(for preferred: CGAffineTransform, extent: CGRect) -> CGAffineTransform {
         // Map video track preferredTransform into CoreImage coordinates
@@ -354,7 +368,8 @@ final class ReelExporter {
                 renderSize: renderSize,
                 effect: slot.effect,
                 transition: slot.transition,
-                colorGrade: template.colorGrade,
+                layout: slot.layout,
+                colorGrade: slot.colorGradeOverride ?? template.colorGrade,
                 colorAdjust: template.colorAdjust
             )
             instructions.append(inst)

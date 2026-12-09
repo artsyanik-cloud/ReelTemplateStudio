@@ -158,6 +158,17 @@ struct TextOverlayItem: Identifiable, Codable, Hashable {
     var animation: TextAnimation = .fade
 }
 
+enum ShotLayoutMode: String, Codable, CaseIterable, Identifiable {
+    case full = "Full"
+    case splitTop3 = "Top 1/3"
+    case splitMid3 = "Mid 1/3"
+    case splitBot3 = "Bot 1/3"
+    case splitTop2 = "Top 1/2"
+    case splitBot2 = "Bot 1/2"
+    
+    var id: String { rawValue }
+}
+
 struct ClipSlot: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var index: Int
@@ -166,6 +177,8 @@ struct ClipSlot: Identifiable, Codable, Hashable {
     var transition: TransitionType = .cut
     var effect: ClipEffectType = .none
     var speed: Double = 1.0
+    var layout: ShotLayoutMode = .full
+    var colorGradeOverride: ColorGradePreset? = nil
     
     // Project-specific runtime assignments
     var assignedVideoURL: URL?
@@ -174,7 +187,7 @@ struct ClipSlot: Identifiable, Codable, Hashable {
     var muteOriginalAudio: Bool = true
     
     enum CodingKeys: String, CodingKey {
-        case id, index, duration, source, transition, effect, speed
+        case id, index, duration, source, transition, effect, speed, layout, colorGradeOverride
     }
 }
 

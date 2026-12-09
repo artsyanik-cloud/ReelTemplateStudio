@@ -177,6 +177,24 @@ struct TemplateAnalyzerView: View {
                                 .clipShape(Capsule())
                         }
                         
+                        if slot.layout != .full {
+                            Text(slot.layout.rawValue)
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.2))
+                                .clipShape(Capsule())
+                        }
+                        
+                        if let cg = slot.colorGradeOverride {
+                            Text(cg.displayName)
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.gray.opacity(0.25))
+                                .clipShape(Capsule())
+                        }
+                        
                         Spacer()
                         
                         Text(slot.source.uppercased())
