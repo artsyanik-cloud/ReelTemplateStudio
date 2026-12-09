@@ -3,7 +3,17 @@ import SwiftUI
 struct HomeView: View {
     @ObservedObject private var store = TemplateStore.shared
     @State private var showSettings = false
-    @State private var newBlankProject: ReelTemplate?
+    
+    private var blankTemplate: ReelTemplate {
+        ReelTemplate(
+            name: "New Reel",
+            slots: [
+                ClipSlot(index: 1, duration: 2.0, source: "manual"),
+                ClipSlot(index: 2, duration: 2.0, source: "manual"),
+                ClipSlot(index: 3, duration: 2.0, source: "manual")
+            ]
+        )
+    }
     
     var body: some View {
         NavigationStack {
@@ -28,15 +38,8 @@ struct HomeView: View {
                     .padding(.vertical, 4)
                     
                     HStack(spacing: 10) {
-                        Button {
-                            newBlankProject = ReelTemplate(
-                                name: "New Reel",
-                                slots: [
-                                    ClipSlot(index: 1, duration: 2.0, source: "manual"),
-                                    ClipSlot(index: 2, duration: 2.0, source: "manual"),
-                                    ClipSlot(index: 3, duration: 2.0, source: "manual")
-                                ]
-                            )
+                        NavigationLink {
+                            ProjectEditorView(template: blankTemplate, localReferenceVideoURL: nil)
                         } label: {
                             VStack(spacing: 6) {
                                 Image(systemName: "plus.circle.fill")
@@ -147,9 +150,6 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView()
-            }
-            .navigationDestination(item: $newBlankProject) { proj in
-                ProjectEditorView(template: proj, localReferenceVideoURL: nil)
             }
         }
     }

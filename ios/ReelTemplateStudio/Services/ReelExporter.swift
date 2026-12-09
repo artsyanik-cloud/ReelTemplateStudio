@@ -537,7 +537,7 @@ final class ReelExporter {
         let outURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SG_reelMaker_\(UUID().uuidString).mp4")
         if FileManager.default.fileExists(atPath: outURL.path) {
-            try FileManager.default.removeItem(atPath: outURL)
+            try FileManager.default.removeItem(at: outURL)
         }
         
         guard let session = AVAssetExportSession(
