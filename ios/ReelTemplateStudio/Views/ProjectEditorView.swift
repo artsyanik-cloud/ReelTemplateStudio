@@ -45,6 +45,8 @@ struct ProjectEditorView: View {
     @State private var selectedSlotID: UUID?
     @State private var batchPickerItems: [PhotosPickerItem] = []
     @State private var singlePickerItem: PhotosPickerItem?
+    @State private var showSingleClipPicker = false
+    @State private var isLoadingClips = false
     @State private var thumbnails: [UUID: UIImage] = [:]
     
     @State private var audioMode: AudioSourceMode = .none
@@ -189,6 +191,7 @@ struct ProjectEditorView: View {
                 resolvedAudioLabel: $resolvedAudioLabel
             )
         }
+        .photosPicker(isPresented: $showSingleClipPicker, selection: $singlePickerItem, matching: .videos)
         .onAppear {
             if selectedSlotID == nil {
                 selectedSlotID = template.slots.first?.id
@@ -359,7 +362,12 @@ struct ProjectEditorView: View {
             Spacer()
             
             HStack(spacing: 12) {
-                if isRebuildingPlayer {
+                if isLoadingClips {
+                    ProgressView().controlSize(.mini)
+                    Text("Loading clips...")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if isRebuildingPlayer {
                     ProgressView().controlSize(.mini)
                 }
                 if let exportedURL {
@@ -449,6 +457,9 @@ struct ProjectEditorView: View {
                             let isSelected = slot.id == selectedSlotID
                             Button {
                                 selectedSlotID = slot.id
+                                if slot.assignedVideoURL == nil {
+                                    showSingleClipPicker = true
+                                }
                             } label: {
                                 ZStack(alignment: .bottomLeading) {
                                     if let img = thumbnails[slot.id] {
@@ -499,7 +510,7 @@ struct ProjectEditorView: View {
                         
                         PhotosPicker(
                             selection: $batchPickerItems,
-                            maxSelectionCount: max(1, template.slots.count),
+                            maxSelectionCount: 20,
                             matching: .videos
                         ) {
                             Image(systemName: "plus")
@@ -891,41 +902,76 @@ struct ProjectEditorView: View {
     }
     
     private func fillSlots(with items: [PhotosPickerItem]) async {
+        isLoadingClips = true
+        errorMessage = nil
         var slotIdx = 0
         for item in items {
             while slotIdx < template.slots.count && template.slots[slotIdx].assignedVideoURL != nil {
                 slotIdx += 1
             }
-            if slotIdx >= template.slots.count { break }
-            if let movie = try? await item.loadTransferable(type: MovieTransferable.self) {
-                let dur = await VideoHelpers.getDuration(of: movie.url)
-                let slotID = template.slots[slotIdx].id
-                template.slots[slotIdx].assignedVideoURL = movie.url
-                template.slots[slotIdx].assignedVideoDuration = dur
-                template.slots[slotIdx].trimStart = 0
-                if let thumb = await VideoHelpers.generateThumbnail(for: movie.url, at: 0) {
-                    thumbnails[slotID] = thumb
+            do {
+                guard let movie = try await item.loadTransferable(type: MovieTransferable.self) else {
+                    errorMessage = "Could not load selected video."
+                    continue
                 }
-                slotIdx += 1
+                let dur = await VideoHelpers.getDuration(of: movie.url)
+                if slotIdx < template.slots.count {
+                    let slotID = template.slots[slotIdx].id
+                    template.slots[slotIdx].assignedVideoURL = movie.url
+                    template.slots[slotIdx].assignedVideoDuration = dur
+                    template.slots[slotIdx].trimStart = 0
+                    if let thumb = await VideoHelpers.generateThumbnail(for: movie.url, at: 0) {
+                        thumbnails[slotID] = thumb
+                    }
+                    slotIdx += 1
+                } else {
+                    let newSlot = ClipSlot(
+                        index: template.slots.count + 1,
+                        duration: max(0.5, min(dur, 3.0)),
+                        source: "manual",
+                        assignedVideoURL: movie.url,
+                        assignedVideoDuration: dur,
+                        trimStart: 0
+                    )
+                    template.slots.append(newSlot)
+                    if let thumb = await VideoHelpers.generateThumbnail(for: movie.url, at: 0) {
+                        thumbnails[newSlot.id] = thumb
+                    }
+                    slotIdx = template.slots.count
+                }
+            } catch {
+                errorMessage = "Failed to load clip: \(error.localizedDescription)"
             }
         }
         batchPickerItems = []
-        schedulePlayerRebuild()
+        isLoadingClips = false
+        if hasAssignedClips {
+            schedulePlayerRebuild()
+        }
     }
     
     private func assignSingleClip(_ item: PhotosPickerItem, to slotID: UUID) async {
         guard let idx = template.slots.firstIndex(where: { $0.id == slotID }) else { return }
-        if let movie = try? await item.loadTransferable(type: MovieTransferable.self) {
-            let dur = await VideoHelpers.getDuration(of: movie.url)
-            template.slots[idx].assignedVideoURL = movie.url
-            template.slots[idx].assignedVideoDuration = dur
-            template.slots[idx].trimStart = 0
-            if let thumb = await VideoHelpers.generateThumbnail(for: movie.url, at: 0) {
-                thumbnails[slotID] = thumb
+        isLoadingClips = true
+        errorMessage = nil
+        do {
+            if let movie = try await item.loadTransferable(type: MovieTransferable.self) {
+                let dur = await VideoHelpers.getDuration(of: movie.url)
+                template.slots[idx].assignedVideoURL = movie.url
+                template.slots[idx].assignedVideoDuration = dur
+                template.slots[idx].trimStart = 0
+                if let thumb = await VideoHelpers.generateThumbnail(for: movie.url, at: 0) {
+                    thumbnails[slotID] = thumb
+                }
+                schedulePlayerRebuild()
+            } else {
+                errorMessage = "Could not load selected video."
             }
-            schedulePlayerRebuild()
+        } catch {
+            errorMessage = "Failed to load clip: \(error.localizedDescription)"
         }
         singlePickerItem = nil
+        isLoadingClips = false
     }
     
     private func addSlot() {
