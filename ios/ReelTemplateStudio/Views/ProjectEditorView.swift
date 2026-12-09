@@ -44,6 +44,8 @@ struct ProjectEditorView: View {
     @State private var activeTool: VNToolTab? = nil
     @State private var selectedSlotID: UUID?
     @State private var batchPickerItems: [PhotosPickerItem] = []
+    @State private var showBatchClipPicker = false
+    @State private var batchStartSlotIndex: Int? = nil
     @State private var singlePickerItem: PhotosPickerItem?
     @State private var showSingleClipPicker = false
     @State private var isLoadingClips = false
@@ -195,6 +197,7 @@ struct ProjectEditorView: View {
             )
         }
         .photosPicker(isPresented: $showSingleClipPicker, selection: $singlePickerItem, matching: .videos)
+        .photosPicker(isPresented: $showBatchClipPicker, selection: $batchPickerItems, maxSelectionCount: 30, matching: .videos)
         .sheet(isPresented: $showExportSheet) {
             NavigationStack {
                 Form {
@@ -417,6 +420,19 @@ struct ProjectEditorView: View {
                 } else if isRebuildingPlayer {
                     ProgressView().controlSize(.mini)
                 }
+                if let idx = selectedSlotIndex, template.slots[idx].assignedVideoURL != nil {
+                    Button {
+                        showSingleClipPicker = true
+                    } label: {
+                        Label("Switch", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.white.opacity(0.14))
+                            .foregroundStyle(.white)
+                            .clipShape(Capsule())
+                    }
+                }
                 if let exportedURL {
                     ShareLink(item: exportedURL) {
                         Image(systemName: "square.and.arrow.up")
@@ -506,7 +522,8 @@ struct ProjectEditorView: View {
                             Button {
                                 selectedSlotID = slot.id
                                 if slot.assignedVideoURL == nil {
-                                    showSingleClipPicker = true
+                                    batchStartSlotIndex = idx
+                                    showBatchClipPicker = true
                                 } else {
                                     seekToSlot(at: idx)
                                 }
@@ -558,6 +575,28 @@ struct ProjectEditorView: View {
                                     RoundedRectangle(cornerRadius: 5)
                                         .stroke(isSelected ? Color.yellow : .clear, lineWidth: 2.5)
                                 )
+                            }
+                            .contextMenu {
+                                Button {
+                                    selectedSlotID = slot.id
+                                    showSingleClipPicker = true
+                                } label: {
+                                    Label("Switch / Replace Clip", systemImage: "arrow.triangle.2.circlepath")
+                                }
+                                if idx > 0 {
+                                    Button {
+                                        swapClips(idx, idx - 1)
+                                    } label: {
+                                        Label("Move Left", systemImage: "arrow.left")
+                                    }
+                                }
+                                if idx < template.slots.count - 1 {
+                                    Button {
+                                        swapClips(idx, idx + 1)
+                                    } label: {
+                                        Label("Move Right", systemImage: "arrow.right")
+                                    }
+                                }
                             }
                             
                             if idx < template.slots.count - 1 {
@@ -701,7 +740,7 @@ struct ProjectEditorView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         PhotosPicker(selection: $singlePickerItem, matching: .videos) {
-                            Label(slot.assignedVideoURL == nil ? "Pick Clip" : "Replace Clip", systemImage: "photo")
+                            Label(slot.assignedVideoURL == nil ? "Pick Clip" : "Switch Clip", systemImage: "arrow.triangle.2.circlepath")
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
@@ -709,6 +748,17 @@ struct ProjectEditorView: View {
                         Button("Split") { splitSlot(id: slot.id) }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                        
+                        if idx > 0 {
+                            Button { swapClips(idx, idx - 1) } label: { Image(systemName: "arrow.left") }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                        if idx < template.slots.count - 1 {
+                            Button { swapClips(idx, idx + 1) } label: { Image(systemName: "arrow.right") }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
                     }
                     
                     Stepper("Length: \(String(format: "%.2fs", slot.duration))", value: Binding(
@@ -998,10 +1048,37 @@ struct ProjectEditorView: View {
         }
     }
     
+    private func swapClips(_ a: Int, _ b: Int) {
+        guard template.slots.indices.contains(a), template.slots.indices.contains(b) else { return }
+        let urlA = template.slots[a].assignedVideoURL
+        let idA = template.slots[a].assignedAssetID
+        let durA = template.slots[a].assignedVideoDuration
+        let trimA = template.slots[a].trimStart
+        let thumbA = thumbnails[template.slots[a].id]
+        
+        template.slots[a].assignedVideoURL = template.slots[b].assignedVideoURL
+        template.slots[a].assignedAssetID = template.slots[b].assignedAssetID
+        template.slots[a].assignedVideoDuration = template.slots[b].assignedVideoDuration
+        template.slots[a].trimStart = template.slots[b].trimStart
+        thumbnails[template.slots[a].id] = thumbnails[template.slots[b].id]
+        
+        template.slots[b].assignedVideoURL = urlA
+        template.slots[b].assignedAssetID = idA
+        template.slots[b].assignedVideoDuration = durA
+        template.slots[b].trimStart = trimA
+        thumbnails[template.slots[b].id] = thumbA
+        
+        selectedSlotID = template.slots[b].id
+        if hasAssignedClips {
+            schedulePlayerRebuild()
+        }
+    }
+    
     private func fillSlots(with items: [PhotosPickerItem]) async {
         isLoadingClips = true
         errorMessage = nil
-        var slotIdx = 0
+        var slotIdx = batchStartSlotIndex ?? 0
+        batchStartSlotIndex = nil
         for item in items {
             while slotIdx < template.slots.count && template.slots[slotIdx].assignedVideoURL != nil {
                 slotIdx += 1
