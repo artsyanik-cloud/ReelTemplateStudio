@@ -3,62 +3,78 @@ import SwiftUI
 struct HomeView: View {
     @ObservedObject private var store = TemplateStore.shared
     @State private var showSettings = false
+    @State private var newBlankProject: ReelTemplate?
     
     var body: some View {
         NavigationStack {
             List {
-                // Branded ShaadiGatha Header Card
                 Section {
                     HStack(spacing: 14) {
                         Image("BrandLogo")
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 64, height: 64)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .frame(width: 56, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
                         
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("ShaadiGatha Reel Studio")
-                                .font(.headline)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("SG reelMaker")
+                                .font(.title3.bold())
                                 .foregroundStyle(Color(red: 0.96, green: 0.82, blue: 0.50))
-                            Text("VN-style templates, color grading, transitions, FX & motion graphics")
+                            Text("VN-style reel studio • Templates, Color, FX & Motion")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
                     
-                    NavigationLink {
-                        TemplateAnalyzerView()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "wand.and.stars")
-                                .font(.title3)
-                                .foregroundStyle(.white)
-                                .frame(width: 42, height: 42)
-                                .background(
-                                    LinearGradient(
-                                        colors: [Color(red: 0.65, green: 0.12, blue: 0.25), Color(red: 0.85, green: 0.62, blue: 0.25)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                            
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Analyze Reference Video / Link")
-                                    .font(.subheadline.bold())
-                                Text("Detects cuts, beats, aspect ratio, color grade & transitions")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Button {
+                            newBlankProject = ReelTemplate(
+                                name: "New Reel",
+                                slots: [
+                                    ClipSlot(index: 1, duration: 2.0, source: "manual"),
+                                    ClipSlot(index: 2, duration: 2.0, source: "manual"),
+                                    ClipSlot(index: 3, duration: 2.0, source: "manual")
+                                ]
+                            )
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.title2)
+                                Text("New Project")
+                                    .font(.caption.bold())
                             }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color(red: 0.0, green: 0.76, blue: 1.0).opacity(0.18))
+                            .foregroundStyle(Color(red: 0.0, green: 0.76, blue: 1.0))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
-                        .padding(.vertical, 4)
+                        .buttonStyle(.plain)
+                        
+                        NavigationLink {
+                            TemplateAnalyzerView()
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: "wand.and.stars")
+                                    .font(.title2)
+                                Text("From IG / YT Link")
+                                    .font(.caption.bold())
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color(red: 0.85, green: 0.62, blue: 0.25).opacity(0.20))
+                            .foregroundStyle(Color(red: 0.96, green: 0.82, blue: 0.50))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(.vertical, 4)
                 }
                 
                 Section("Saved Templates (\(store.templates.count))") {
                     if store.templates.isEmpty {
-                        Text("No saved templates yet. Analyze a reference video to save your first template.")
+                        Text("No saved templates yet. Analyze a reference video or save a project as a template.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 12)
@@ -88,7 +104,7 @@ struct HomeView: View {
                                     SlotTimelineBar(slots: template.slots)
                                         .frame(height: 14)
                                     
-                                    HStack(spacing: 8) {
+                                    HStack(spacing: 6) {
                                         Text(template.colorGrade.displayName)
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
@@ -119,7 +135,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationTitle("ShaadiGatha")
+            .navigationTitle("SG reelMaker")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -131,6 +147,9 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView()
+            }
+            .navigationDestination(item: $newBlankProject) { proj in
+                ProjectEditorView(template: proj, localReferenceVideoURL: nil)
             }
         }
     }

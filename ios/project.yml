@@ -22,7 +22,7 @@ targets:
     info:
       path: ReelTemplateStudio/Info.plist
       properties:
-        CFBundleDisplayName: ShaadiGatha
+        CFBundleDisplayName: SG reelMaker
         CFBundleShortVersionString: "2.0.0"
         CFBundleVersion: "2"
         UILaunchScreen: {}

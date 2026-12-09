@@ -39,6 +39,8 @@ enum ColorGradePreset: String, Codable, CaseIterable, Identifiable {
     case sangeetVibrant = "sangeet_vibrant"
     case pastelDream = "pastel_dream"
     case moodyCinema = "moody_cinema"
+    case warmSunset = "warm_sunset"
+    case tealOrange = "teal_orange"
     case bwClassic = "bw_classic"
     
     var id: String { rawValue }
@@ -51,6 +53,8 @@ enum ColorGradePreset: String, Codable, CaseIterable, Identifiable {
         case .sangeetVibrant: return "Sangeet Pop"
         case .pastelDream: return "Pastel Haldi"
         case .moodyCinema: return "Moody Baraat"
+        case .warmSunset: return "Sunset"
+        case .tealOrange: return "Teal & Gold"
         case .bwClassic: return "B&W Classic"
         }
     }
@@ -182,6 +186,8 @@ struct ReelTemplate: Identifiable, Codable, Hashable {
     var aspectRatio: AspectRatioOption = .portrait9x16
     var colorGrade: ColorGradePreset = .original
     var colorAdjust: ColorAdjustSettings = .default
+    var showWatermark: Bool = false
+    var musicVolume: Double = 1.0
     var slots: [ClipSlot]
     var textOverlays: [TextOverlayItem] = []
     

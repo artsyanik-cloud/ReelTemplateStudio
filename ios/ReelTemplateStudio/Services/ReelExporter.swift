@@ -217,6 +217,21 @@ final class ShaadiVideoCompositor: NSObject, AVVideoCompositing {
                 kCIInputContrastKey: 1.18,
                 kCIInputSaturationKey: 0.85
             ])
+        case .warmSunset:
+            img = img.applyingFilter("CITemperatureAndTint", parameters: [
+                "inputNeutral": CIVector(x: 6500, y: 0),
+                "inputTargetNeutral": CIVector(x: 4700, y: 18)
+            ])
+            img = img.applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: 1.20,
+                kCIInputContrastKey: 1.05
+            ])
+        case .tealOrange:
+            img = img.applyingFilter("CIPhotoEffectProcess")
+            img = img.applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: 1.18,
+                kCIInputContrastKey: 1.12
+            ])
         case .bwClassic:
             img = img.applyingFilter("CIPhotoEffectNoir")
         }
@@ -276,7 +291,7 @@ final class ReelExporter {
         template: ReelTemplate,
         externalAudioURL: URL?,
         forExport: Bool = false
-    ) async throws -> (AVMutableComposition, AVMutableVideoComposition) {
+    ) async throws -> (AVMutableComposition, AVMutableVideoComposition, AVMutableAudioMix?) {
         let assigned = template.slots.filter { $0.assignedVideoURL != nil }
         guard !assigned.isEmpty else {
             throw ExporterError.noClipsAssigned
@@ -374,8 +389,18 @@ final class ReelExporter {
         videoComposition.customVideoCompositorClass = ShaadiVideoCompositor.self
         videoComposition.instructions = instructions
         
-        // Motion graphics text overlays on export
-        if forExport && !template.textOverlays.isEmpty {
+        // Audio mix for music volume
+        var audioMix: AVMutableAudioMix? = nil
+        if let extTrack = composition.tracks(withMediaType: .audio).last, externalAudioURL != nil {
+            let params = AVMutableAudioMixInputParameters(track: extTrack)
+            params.setVolume(Float(template.musicVolume), at: .zero)
+            let mix = AVMutableAudioMix()
+            mix.inputParameters = [params]
+            audioMix = mix
+        }
+        
+        // Motion graphics text overlays & watermark on export
+        if forExport && (!template.textOverlays.isEmpty || template.showWatermark) {
             let parentLayer = CALayer()
             let videoLayer = CALayer()
             parentLayer.frame = CGRect(origin: .zero, size: renderSize)
@@ -386,13 +411,23 @@ final class ReelExporter {
                 let textLayer = buildTextLayer(overlay: overlay, renderSize: renderSize)
                 parentLayer.addSublayer(textLayer)
             }
+            if template.showWatermark, let logo = UIImage(named: "BrandLogo")?.cgImage {
+                let wm = CALayer()
+                let wmSize: CGFloat = 96
+                wm.frame = CGRect(x: renderSize.width - wmSize - 32, y: renderSize.height - wmSize - 44, width: wmSize, height: wmSize)
+                wm.contents = logo
+                wm.opacity = 0.82
+                wm.cornerRadius = 20
+                wm.masksToBounds = true
+                parentLayer.addSublayer(wm)
+            }
             videoComposition.animationTool = AVVideoCompositionCoreAnimationTool(
                 postProcessingAsVideoLayer: videoLayer,
                 in: parentLayer
             )
         }
         
-        return (composition, videoComposition)
+        return (composition, videoComposition, audioMix)
     }
     
     private func buildTextLayer(overlay: TextOverlayItem, renderSize: CGSize) -> CALayer {
@@ -493,16 +528,16 @@ final class ReelExporter {
         template: ReelTemplate,
         externalAudioURL: URL?
     ) async throws -> URL {
-        let (composition, videoComposition) = try await buildComposition(
+        let (composition, videoComposition, audioMix) = try await buildComposition(
             template: template,
             externalAudioURL: externalAudioURL,
             forExport: true
         )
         
         let outURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ShaadiGatha_\(UUID().uuidString).mp4")
+            .appendingPathComponent("SG_reelMaker_\(UUID().uuidString).mp4")
         if FileManager.default.fileExists(atPath: outURL.path) {
-            try FileManager.default.removeItem(at: outURL)
+            try FileManager.default.removeItem(atPath: outURL)
         }
         
         guard let session = AVAssetExportSession(
@@ -514,6 +549,7 @@ final class ReelExporter {
         session.outputURL = outURL
         session.outputFileType = .mp4
         session.videoComposition = videoComposition
+        session.audioMix = audioMix
         session.shouldOptimizeForNetworkUse = true
         
         await session.export()
