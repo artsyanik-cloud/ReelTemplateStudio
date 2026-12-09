@@ -4,7 +4,7 @@ import re
 import subprocess
 import wave
 from dataclasses import dataclass, asdict
-from typing import List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 import numpy as np
 
@@ -15,7 +15,9 @@ class ClipSlot:
     start: float
     end: float
     duration: float
-    source: str  # "visual", "beat", "visual+beat"
+    source: str  # "visual", "beat", "visual+beat", "end"
+    transition: str = "cut"  # "cut", "dissolve", "flash", "dip_black"
+    effect: str = "none"  # "none", "zoom_in", "beat_pulse"
 
 
 @dataclass
@@ -25,6 +27,9 @@ class AnalysisResult:
     fps: float
     width: int
     height: int
+    aspect_ratio: str
+    color_grade: str
+    color_adjust: Dict[str, float]
     clip_count: int
     slots: List[ClipSlot]
     beat_timestamps: List[float]
@@ -65,6 +70,74 @@ def probe_video(video_path: str) -> Tuple[float, float, int, int]:
     return duration, fps, width, height
 
 
+def infer_aspect_ratio(width: int, height: int) -> str:
+    if width <= 0 or height <= 0:
+        return "9:16"
+    ratio = width / float(height)
+    candidates = {
+        "9:16": 9.0 / 16.0,
+        "4:5": 4.0 / 5.0,
+        "1:1": 1.0,
+        "16:9": 16.0 / 9.0,
+    }
+    return min(candidates.keys(), key=lambda k: abs(candidates[k] - ratio))
+
+
+def analyze_color_profile(video_path: str) -> Tuple[str, Dict[str, float]]:
+    """Sample frames at 1fps (32x32 RGB) to estimate color grade & adjustments."""
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel", "error",
+        "-i", video_path,
+        "-vf", "fps=1,scale=32:32",
+        "-f", "rawvideo",
+        "-pix_fmt", "rgb24",
+        "-",
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    raw = res.stdout
+    frame_bytes = 32 * 32 * 3
+    if res.returncode != 0 or len(raw) < frame_bytes:
+        return "original", {"exposure": 0.0, "contrast": 1.0, "saturation": 1.0, "warmth": 0.0}
+
+    n_frames = min(15, len(raw) // frame_bytes)
+    arr = np.frombuffer(raw[: n_frames * frame_bytes], dtype=np.uint8).reshape(n_frames, 32, 32, 3).astype(np.float32) / 255.0
+
+    r = arr[..., 0]
+    g = arr[..., 1]
+    b = arr[..., 2]
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+    mean_luma = float(np.mean(luma))
+    luma_std = float(np.std(luma))
+    max_c = np.max(arr, axis=-1)
+    min_c = np.min(arr, axis=-1)
+    sat = float(np.mean((max_c - min_c) / np.maximum(max_c, 1e-4)))
+    warmth_raw = float(np.mean(r - b))  # positive = warm/golden, negative = cool
+
+    # Classify into a wedding/reel color grade preset
+    if sat < 0.12:
+        preset = "bw_classic"
+    elif warmth_raw > 0.08 and mean_luma >= 0.42:
+        preset = "shaadi_gold"
+    elif luma_std > 0.24 and mean_luma < 0.40:
+        preset = "moody_cinema"
+    elif sat > 0.38:
+        preset = "sangeet_vibrant"
+    elif mean_luma > 0.58 and luma_std < 0.20:
+        preset = "pastel_dream"
+    else:
+        preset = "royal_film"
+
+    adjust = {
+        "exposure": round(float(np.clip((mean_luma - 0.50) * 0.4, -0.5, 0.5)), 2),
+        "contrast": round(float(np.clip(0.85 + luma_std * 0.9, 0.8, 1.35)), 2),
+        "saturation": round(float(np.clip(0.75 + sat * 1.1, 0.0, 1.5)), 2),
+        "warmth": round(float(np.clip(warmth_raw * 1.5, -0.4, 0.4)), 2),
+    }
+    return preset, adjust
+
+
 def detect_visual_cuts(video_path: str, threshold: float = 0.30) -> List[float]:
     cmd = [
         "ffmpeg",
@@ -75,7 +148,6 @@ def detect_visual_cuts(video_path: str, threshold: float = 0.30) -> List[float]:
         "-",
     ]
     res = _run(cmd)
-    # showinfo outputs to stderr
     times: List[float] = []
     for match in re.finditer(r"pts_time:([0-9]+(?:\.[0-9]+)?)", res.stderr):
         t = round(float(match.group(1)), 3)
@@ -119,18 +191,16 @@ def detect_audio_beats(video_path: str, tmp_wav: str) -> List[float]:
     trimmed = samples[: n_windows * hop].reshape(n_windows, hop)
     energy = np.sqrt(np.mean(trimmed ** 2, axis=1) + 1e-10)
 
-    # Positive energy flux (onset strength)
     flux = np.maximum(0.0, np.diff(energy, prepend=energy[0]))
     if np.max(flux) <= 1e-6:
         return []
 
-    # Adaptive local mean + std threshold
-    win = 15  # 300ms window
+    win = 15
     kernel = np.ones(win) / win
     local_mean = np.convolve(flux, kernel, mode="same")
     threshold = local_mean + 1.35 * np.std(flux)
 
-    min_gap_frames = int(0.32 / (hop_ms / 1000.0))  # at least 0.32s between beats
+    min_gap_frames = int(0.32 / (hop_ms / 1000.0))
     beats: List[float] = []
     last_idx = -min_gap_frames
 
@@ -166,8 +236,6 @@ def build_slots(
     elif mode == "beats":
         cut_points = [(t, "beat") for t in beats if 0.2 < t < duration - 0.2]
     else:
-        # Hybrid: start with visual cuts, snap to nearby beat within 0.14s
-        used_beats = set()
         for vc in visual_cuts:
             if not (0.2 < vc < duration - 0.2):
                 continue
@@ -180,17 +248,14 @@ def build_slots(
                     nearest_beat = b
             if nearest_beat is not None:
                 cut_points.append((nearest_beat, "visual+beat"))
-                used_beats.add(nearest_beat)
             else:
                 cut_points.append((vc, "visual"))
 
-        # If no visual cuts at all, fall back to beats
         if not cut_points and beats:
             cut_points = [(b, "beat") for b in beats if 0.2 < b < duration - 0.2]
 
     cut_points.sort(key=lambda x: x[0])
 
-    # Deduplicate cuts closer than min_slot_duration
     filtered: List[Tuple[float, str]] = []
     prev_t = 0.0
     for t, src in cut_points:
@@ -201,25 +266,32 @@ def build_slots(
     slots: List[ClipSlot] = []
     start = 0.0
     for idx, (end_t, src) in enumerate(filtered, start=1):
+        dur = round(end_t - start, 2)
+        transition = "flash" if src == "visual+beat" and dur < 1.0 else ("dissolve" if dur > 2.2 else "cut")
+        effect = "beat_pulse" if src == "visual+beat" and dur < 1.1 else ("zoom_in" if dur >= 1.8 else "none")
         slots.append(
             ClipSlot(
                 index=idx,
                 start=round(start, 2),
                 end=round(end_t, 2),
-                duration=round(end_t - start, 2),
+                duration=dur,
                 source=src,
+                transition=transition,
+                effect=effect,
             )
         )
         start = end_t
 
-    # Final slot to end of video
+    tail_dur = round(duration - start, 2)
     slots.append(
         ClipSlot(
             index=len(slots) + 1,
             start=round(start, 2),
             end=round(duration, 2),
-            duration=round(duration - start, 2),
+            duration=tail_dur,
             source="end",
+            transition="cut",
+            effect="zoom_in" if tail_dur >= 1.8 else "none",
         )
     )
     return slots
@@ -232,6 +304,8 @@ def analyze_video(
     scene_threshold: float = 0.30,
 ) -> dict:
     duration, fps, width, height = probe_video(video_path)
+    aspect_ratio = infer_aspect_ratio(width, height)
+    color_grade, color_adjust = analyze_color_profile(video_path)
     visual_cuts = detect_visual_cuts(video_path, threshold=scene_threshold)
     tmp_wav = video_path + ".analysis.wav"
     try:
@@ -247,10 +321,12 @@ def analyze_video(
         fps=fps,
         width=width,
         height=height,
+        aspect_ratio=aspect_ratio,
+        color_grade=color_grade,
+        color_adjust=color_adjust,
         clip_count=len(slots),
         slots=slots,
         beat_timestamps=beats,
         visual_cuts=visual_cuts,
     )
-    payload = asdict(result)
-    return payload
+    return asdict(result)

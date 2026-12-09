@@ -13,16 +13,11 @@ final class ServerConfig: ObservableObject {
     private init() {
         self.baseURL = UserDefaults.standard.string(forKey: "backend_base_url") ?? "https://reel-template-studio-api.onrender.com"
     }
-    
-    var normalizedURL: String {
-        baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-    }
 }
 
 enum BackendError: LocalizedError {
     case invalidURL
     case serverError(String)
-    case networkError(Error)
     
     var errorDescription: String? {
         switch self {
@@ -30,8 +25,6 @@ enum BackendError: LocalizedError {
             return "Invalid server or media URL."
         case .serverError(let msg):
             return msg
-        case .networkError(let err):
-            return err.localizedDescription
         }
     }
 }
@@ -44,7 +37,7 @@ final class BackendClient {
         let clean = baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(clean)/health") else { throw BackendError.invalidURL }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 15
+        req.timeoutInterval = 25
         let (_, resp) = try await URLSession.shared.data(for: req)
         guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             return false
@@ -81,12 +74,31 @@ final class BackendClient {
         }
         
         let decoded = try JSONDecoder().decode(AnalysisResponse.self, from: data)
-        let slots = decoded.slots.map {
-            ClipSlot(index: $0.index, duration: max(0.25, $0.duration), source: $0.source)
+        let slots = decoded.slots.map { s in
+            ClipSlot(
+                index: s.index,
+                duration: max(0.25, s.duration),
+                source: s.source,
+                transition: TransitionType(rawValue: s.transition ?? "cut") ?? .cut,
+                effect: ClipEffectType(rawValue: s.effect ?? "none") ?? .none
+            )
         }
+        let ratio = AspectRatioOption(rawValue: decoded.aspect_ratio ?? "9:16") ?? .portrait9x16
+        let grade = ColorGradePreset(rawValue: decoded.color_grade ?? "original") ?? .original
+        var adjust = ColorAdjustSettings.default
+        if let adj = decoded.color_adjust {
+            adjust.exposure = adj["exposure"] ?? 0.0
+            adjust.contrast = adj["contrast"] ?? 1.0
+            adjust.saturation = adj["saturation"] ?? 1.0
+            adjust.warmth = adj["warmth"] ?? 0.0
+        }
+        
         return ReelTemplate(
-            name: decoded.title.isEmpty ? "Instagram Reel Template" : decoded.title,
+            name: decoded.title.isEmpty ? "ShaadiGatha Template" : decoded.title,
             referenceURL: mediaURL,
+            aspectRatio: ratio,
+            colorGrade: grade,
+            colorAdjust: adjust,
             slots: slots
         )
     }

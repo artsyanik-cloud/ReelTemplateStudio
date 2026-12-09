@@ -19,7 +19,6 @@ struct TemplateAnalyzerView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                // Input Card
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Reference Video or Link")
                         .font(.headline)
@@ -68,7 +67,7 @@ struct TemplateAnalyzerView: View {
                 if isAnalyzing {
                     VStack(spacing: 10) {
                         ProgressView()
-                        Text("Detecting scene cuts & beats...")
+                        Text("Analyzing cuts, beats, color grade, ratio & transitions...")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -119,25 +118,41 @@ struct TemplateAnalyzerView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text("9:16")
+                Text(template.aspectRatio.rawValue)
                     .font(.caption.bold())
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.2))
+                    .background(Color.orange.opacity(0.2))
+                    .foregroundStyle(.orange)
                     .clipShape(Capsule())
             }
             
-            // Proportional VN-style slot bar
+            // Detected Look & Color Pills
+            HStack(spacing: 8) {
+                Label(template.colorGrade.displayName, systemImage: "camera.filters")
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color(.tertiarySystemBackground))
+                    .clipShape(Capsule())
+                
+                Label("Warmth \(String(format: "%+.2f", template.colorAdjust.warmth))", systemImage: "sun.max")
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color(.tertiarySystemBackground))
+                    .clipShape(Capsule())
+            }
+            
             SlotTimelineBar(slots: template.slots)
                 .frame(height: 22)
             
-            // Individual clip lengths
             VStack(spacing: 8) {
                 ForEach(template.slots) { slot in
                     HStack {
                         Text("Clip \(slot.index)")
                             .font(.subheadline.bold())
-                            .frame(width: 64, alignment: .leading)
+                            .frame(width: 60, alignment: .leading)
                         
                         Text(String(format: "%.2fs", slot.duration))
                             .font(.subheadline.monospacedDigit())
@@ -145,6 +160,22 @@ struct TemplateAnalyzerView: View {
                             .padding(.vertical, 3)
                             .background(Color(.tertiarySystemBackground))
                             .clipShape(RoundedRectangle(cornerRadius: 6))
+                        
+                        Text(slot.transition.displayName)
+                            .font(.caption2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.purple.opacity(0.2))
+                            .clipShape(Capsule())
+                        
+                        if slot.effect != .none {
+                            Text(slot.effect.displayName)
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.blue.opacity(0.2))
+                                .clipShape(Capsule())
+                        }
                         
                         Spacer()
                         
@@ -170,7 +201,7 @@ struct TemplateAnalyzerView: View {
                 Button {
                     openEditor = true
                 } label: {
-                    Label("Use & Pick Clips", systemImage: "film.stack")
+                    Label("Open VN Editor", systemImage: "slider.horizontal.3")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
