@@ -643,7 +643,10 @@ struct ProjectEditorView: View {
                         Picker("Position", selection: $overlay.position) {
                             ForEach(TextPosition.allCases) { p in Text(p.rawValue).tag(p) }
                         }
-                        Picker("Anim", selection: $overlay.animation) {
+                        Picker("Anim", selection: Binding(
+                            get: { overlay.animation },
+                            set: { overlay.animation = $0 }
+                        )) {
                             ForEach(TextAnimation.allCases) { a in Text(a.rawValue).tag(a) }
                         }
                     }
