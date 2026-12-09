@@ -61,6 +61,9 @@ struct ProjectEditorView: View {
     @State private var rebuildTask: Task<Void, Never>?
     
     @State private var isExporting = false
+    @State private var showExportSheet = false
+    @State private var exportResolution: ExportResolution = .hd1080
+    @State private var exportFPS: Int = 30
     @State private var exportedURL: URL?
     @State private var statusBanner: String?
     @State private var errorMessage: String?
@@ -164,7 +167,7 @@ struct ProjectEditorView: View {
                 }
                 
                 Button {
-                    Task { await exportReel() }
+                    showExportSheet = true
                 } label: {
                     if isExporting {
                         ProgressView().controlSize(.small)
@@ -192,6 +195,50 @@ struct ProjectEditorView: View {
             )
         }
         .photosPicker(isPresented: $showSingleClipPicker, selection: $singlePickerItem, matching: .videos)
+        .sheet(isPresented: $showExportSheet) {
+            NavigationStack {
+                Form {
+                    Section("Resolution") {
+                        Picker("Resolution", selection: $exportResolution) {
+                            ForEach(ExportResolution.allCases) { res in
+                                Text(res.rawValue).tag(res)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    Section("Frame Rate (FPS)") {
+                        Picker("FPS", selection: $exportFPS) {
+                            ForEach([25, 30, 50, 60], id: \.self) { f in
+                                Text("\(f) fps").tag(f)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    Section("Output") {
+                        let sz = template.aspectRatio.renderSize(for: exportResolution)
+                        Text("\(Int(sz.width)) × \(Int(sz.height)) • \(exportFPS) fps • MP4")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            showExportSheet = false
+                            Task { await exportReel() }
+                        } label: {
+                            Label("Export & Save to Photos", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .navigationTitle("Export Settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { showExportSheet = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium])
+        }
         .onAppear {
             if selectedSlotID == nil {
                 selectedSlotID = template.slots.first?.id
@@ -455,10 +502,13 @@ struct ProjectEditorView: View {
                         
                         ForEach(Array(template.slots.enumerated()), id: \.element.id) { idx, slot in
                             let isSelected = slot.id == selectedSlotID
+                            let uses = usageCount(for: slot)
                             Button {
                                 selectedSlotID = slot.id
                                 if slot.assignedVideoURL == nil {
                                     showSingleClipPicker = true
+                                } else {
+                                    seekToSlot(at: idx)
                                 }
                             } label: {
                                 ZStack(alignment: .bottomLeading) {
@@ -470,13 +520,30 @@ struct ProjectEditorView: View {
                                             .clipped()
                                     } else {
                                         Rectangle()
-                                            .fill(Color.white.opacity(0.10))
+                                            .fill(isSelected ? Color.yellow.opacity(0.22) : Color.white.opacity(0.10))
                                             .frame(width: max(52, CGFloat(slot.duration) * 32), height: 46)
                                             .overlay(
                                                 Image(systemName: "plus")
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
+                                                    .font(.caption.bold())
+                                                    .foregroundStyle(isSelected ? .yellow : .secondary)
                                             )
+                                    }
+                                    
+                                    if uses > 1 {
+                                        VStack {
+                                            HStack {
+                                                Spacer()
+                                                Text("×\(uses)")
+                                                    .font(.system(size: 9, weight: .heavy))
+                                                    .padding(.horizontal, 4)
+                                                    .padding(.vertical, 1)
+                                                    .background(Color.yellow)
+                                                    .foregroundStyle(.black)
+                                                    .clipShape(Capsule())
+                                            }
+                                            Spacer()
+                                        }
+                                        .padding(2)
                                     }
                                     
                                     Text("\(String(format: "%.1fs", slot.duration))")
@@ -489,7 +556,7 @@ struct ProjectEditorView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 5))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 5)
-                                        .stroke(isSelected ? .white : .clear, lineWidth: 2)
+                                        .stroke(isSelected ? Color.yellow : .clear, lineWidth: 2.5)
                                 )
                             }
                             
@@ -878,6 +945,33 @@ struct ProjectEditorView: View {
         }
     }
     
+    private func usageCount(for slot: ClipSlot) -> Int {
+        guard slot.assignedVideoURL != nil else { return 0 }
+        if let aid = slot.assignedAssetID {
+            return template.slots.filter { $0.assignedAssetID == aid }.count
+        }
+        if let dur = slot.assignedVideoDuration {
+            return template.slots.filter { $0.assignedVideoURL != nil && $0.assignedVideoDuration == dur }.count
+        }
+        return 1
+    }
+    
+    private func seekToSlot(at index: Int) {
+        guard let player else {
+            schedulePlayerRebuild()
+            return
+        }
+        var t = 0.0
+        for i in 0..<index {
+            if template.slots[i].assignedVideoURL != nil {
+                t += template.slots[i].duration / max(0.25, template.slots[i].speed)
+            }
+        }
+        player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        player.play()
+        isPlaying = true
+    }
+    
     private func schedulePlayerRebuild() {
         rebuildTask?.cancel()
         rebuildTask = Task {
@@ -893,7 +987,10 @@ struct ProjectEditorView: View {
                 let item = AVPlayerItem(asset: comp)
                 item.videoComposition = videoComp
                 item.audioMix = audioMix
-                player = AVPlayer(playerItem: item)
+                let newPlayer = AVPlayer(playerItem: item)
+                player = newPlayer
+                newPlayer.play()
+                isPlaying = true
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -918,6 +1015,7 @@ struct ProjectEditorView: View {
                 if slotIdx < template.slots.count {
                     let slotID = template.slots[slotIdx].id
                     template.slots[slotIdx].assignedVideoURL = movie.url
+                    template.slots[slotIdx].assignedAssetID = item.itemIdentifier
                     template.slots[slotIdx].assignedVideoDuration = dur
                     template.slots[slotIdx].trimStart = 0
                     if let thumb = await VideoHelpers.generateThumbnail(for: movie.url, at: 0) {
@@ -930,6 +1028,7 @@ struct ProjectEditorView: View {
                         duration: max(0.5, min(dur, 3.0)),
                         source: "manual",
                         assignedVideoURL: movie.url,
+                        assignedAssetID: item.itemIdentifier,
                         assignedVideoDuration: dur,
                         trimStart: 0
                     )
@@ -958,6 +1057,7 @@ struct ProjectEditorView: View {
             if let movie = try await item.loadTransferable(type: MovieTransferable.self) {
                 let dur = await VideoHelpers.getDuration(of: movie.url)
                 template.slots[idx].assignedVideoURL = movie.url
+                template.slots[idx].assignedAssetID = item.itemIdentifier
                 template.slots[idx].assignedVideoDuration = dur
                 template.slots[idx].trimStart = 0
                 if let thumb = await VideoHelpers.generateThumbnail(for: movie.url, at: 0) {
@@ -1027,11 +1127,13 @@ struct ProjectEditorView: View {
         do {
             let outURL = try await ReelExporter.shared.exportMP4(
                 template: template,
-                externalAudioURL: resolvedAudioURL
+                externalAudioURL: resolvedAudioURL,
+                resolution: exportResolution,
+                fps: exportFPS
             )
             try await ReelExporter.shared.saveToPhotos(videoURL: outURL)
             exportedURL = outURL
-            statusBanner = "Saved \(template.aspectRatio.rawValue) MP4 to Photos!"
+            statusBanner = "Saved \(exportResolution.rawValue) \(exportFPS)fps MP4 to Photos!"
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -309,14 +309,16 @@ final class ReelExporter {
     func buildComposition(
         template: ReelTemplate,
         externalAudioURL: URL?,
-        forExport: Bool = false
+        forExport: Bool = false,
+        resolution: ExportResolution = .hd1080,
+        fps: Int = 30
     ) async throws -> (AVMutableComposition, AVMutableVideoComposition, AVMutableAudioMix?) {
         let assigned = template.slots.filter { $0.assignedVideoURL != nil }
         guard !assigned.isEmpty else {
             throw ExporterError.noClipsAssigned
         }
         
-        let renderSize = template.aspectRatio.renderSize
+        let renderSize = template.aspectRatio.renderSize(for: forExport ? resolution : .hd1080)
         let composition = AVMutableComposition()
         guard let videoTrack = composition.addMutableTrack(
             withMediaType: .video,
@@ -405,7 +407,7 @@ final class ReelExporter {
         
         let videoComposition = AVMutableVideoComposition()
         videoComposition.renderSize = renderSize
-        videoComposition.frameDuration = CMTime(value: 1, timescale: 30)
+        videoComposition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(24, fps)))
         videoComposition.customVideoCompositorClass = ShaadiVideoCompositor.self
         videoComposition.instructions = instructions
         
@@ -546,12 +548,16 @@ final class ReelExporter {
     
     func exportMP4(
         template: ReelTemplate,
-        externalAudioURL: URL?
+        externalAudioURL: URL?,
+        resolution: ExportResolution = .hd1080,
+        fps: Int = 30
     ) async throws -> URL {
         let (composition, videoComposition, audioMix) = try await buildComposition(
             template: template,
             externalAudioURL: externalAudioURL,
-            forExport: true
+            forExport: true,
+            resolution: resolution,
+            fps: fps
         )
         
         let outURL = FileManager.default.temporaryDirectory

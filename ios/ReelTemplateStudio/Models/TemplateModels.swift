@@ -1,6 +1,20 @@
 import CoreGraphics
 import Foundation
 
+enum ExportResolution: String, CaseIterable, Identifiable {
+    case hd1080 = "HD (1080p)"
+    case uhd4k = "4K (2160p)"
+    
+    var id: String { rawValue }
+    
+    var multiplier: CGFloat {
+        switch self {
+        case .hd1080: return 1.0
+        case .uhd4k: return 2.0
+        }
+    }
+}
+
 enum AspectRatioOption: String, Codable, CaseIterable, Identifiable {
     case portrait9x16 = "9:16"
     case portrait4x5 = "4:5"
@@ -19,11 +33,16 @@ enum AspectRatioOption: String, Codable, CaseIterable, Identifiable {
     }
     
     var renderSize: CGSize {
+        renderSize(for: .hd1080)
+    }
+    
+    func renderSize(for resolution: ExportResolution) -> CGSize {
+        let m = resolution.multiplier
         switch self {
-        case .portrait9x16: return CGSize(width: 1080, height: 1920)
-        case .portrait4x5: return CGSize(width: 1080, height: 1350)
-        case .square1x1: return CGSize(width: 1080, height: 1080)
-        case .landscape16x9: return CGSize(width: 1920, height: 1080)
+        case .portrait9x16: return CGSize(width: 1080 * m, height: 1920 * m)
+        case .portrait4x5: return CGSize(width: 1080 * m, height: 1350 * m)
+        case .square1x1: return CGSize(width: 1080 * m, height: 1080 * m)
+        case .landscape16x9: return CGSize(width: 1920 * m, height: 1080 * m)
         }
     }
     
@@ -182,6 +201,7 @@ struct ClipSlot: Identifiable, Codable, Hashable {
     
     // Project-specific runtime assignments
     var assignedVideoURL: URL?
+    var assignedAssetID: String?
     var assignedVideoDuration: Double?
     var trimStart: Double = 0.0
     var muteOriginalAudio: Bool = true
