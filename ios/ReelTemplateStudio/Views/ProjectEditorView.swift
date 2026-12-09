@@ -340,32 +340,39 @@ struct ProjectEditorView: View {
     // Instant 60fps preview approximations for sliders & presets
     private var liveBrightness: Double {
         var b = template.colorAdjust.exposure * 0.35
-        if template.colorGrade == .pastelDream { b += 0.06 }
-        if template.colorGrade == .moodyCinema { b -= 0.05 }
+        let fi = template.filterIntensity
+        if template.colorGrade == .pastelDream { b += 0.06 * fi }
+        if template.colorGrade == .moodyCinema { b -= 0.05 * fi }
         return b
     }
     
     private var liveContrast: Double {
         var c = template.colorAdjust.contrast
-        if template.colorGrade == .moodyCinema { c *= 1.12 }
-        if template.colorGrade == .shaadiGold { c *= 1.06 }
+        let fi = template.filterIntensity
+        if template.colorGrade == .moodyCinema { c *= (1.0 + 0.12 * fi) }
+        if template.colorGrade == .shaadiGold { c *= (1.0 + 0.06 * fi) }
         return c
     }
     
     private var liveSaturation: Double {
-        if template.colorGrade == .bwClassic { return 0.0 }
+        let fi = template.filterIntensity
+        if template.colorGrade == .bwClassic { return max(0.0, template.colorAdjust.saturation * (1.0 - fi)) }
         var s = template.colorAdjust.saturation
-        if template.colorGrade == .sangeetVibrant { s *= 1.25 }
-        if template.colorGrade == .pastelDream { s *= 0.85 }
+        if template.colorGrade == .sangeetVibrant { s *= (1.0 + 0.25 * fi) }
+        if template.colorGrade == .pastelDream { s *= (1.0 - 0.15 * fi) }
         return s
     }
     
     private var liveColorTint: Color {
-        if template.colorGrade == .shaadiGold || template.colorGrade == .warmSunset || template.colorAdjust.warmth > 0.05 {
-            return Color.orange.opacity(0.08 + max(0, template.colorAdjust.warmth) * 0.2)
+        let fi = template.filterIntensity
+        if (template.colorGrade == .shaadiGold || template.colorGrade == .warmSunset) && fi > 0.01 {
+            return Color.orange.opacity((0.08 + max(0, template.colorAdjust.warmth) * 0.2) * fi)
         }
-        if template.colorGrade == .tealOrange {
-            return Color.cyan.opacity(0.06)
+        if template.colorAdjust.warmth > 0.05 {
+            return Color.orange.opacity(template.colorAdjust.warmth * 0.2)
+        }
+        if template.colorGrade == .tealOrange && fi > 0.01 {
+            return Color.cyan.opacity(0.06 * fi)
         }
         if template.colorAdjust.warmth < -0.05 {
             return Color.blue.opacity(abs(template.colorAdjust.warmth) * 0.2)
@@ -673,23 +680,52 @@ struct ProjectEditorView: View {
             }
             
         case .filter:
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(ColorGradePreset.allCases) { preset in
-                        Button {
-                            template.colorGrade = preset
-                        } label: {
-                            VStack(spacing: 5) {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(template.colorGrade == preset ? Color(red: 0.0, green: 0.76, blue: 1.0) : Color.white.opacity(0.12))
-                                    .frame(width: 64, height: 48)
-                                    .overlay(
-                                        Image(systemName: "camera.filters")
-                                            .foregroundStyle(template.colorGrade == preset ? .black : .white)
-                                    )
-                                Text(preset.displayName)
-                                    .font(.caption2)
-                                    .foregroundStyle(template.colorGrade == preset ? Color(red: 0.0, green: 0.76, blue: 1.0) : .secondary)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Button {
+                        template.colorGrade = .original
+                        template.filterIntensity = 1.0
+                        template.colorAdjust = .default
+                        for i in template.slots.indices {
+                            template.slots[i].colorGradeOverride = nil
+                        }
+                        statusBanner = "Reset to original clip colors!"
+                    } label: {
+                        Label("Reset Color Tone", systemImage: "arrow.counterclockwise")
+                            .font(.caption.bold())
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    
+                    Spacer()
+                    
+                    Text("Intensity: \(Int(template.filterIntensity * 100))%")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                
+                if template.colorGrade != .original {
+                    Slider(value: $template.filterIntensity, in: 0.0...1.0)
+                }
+                
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(ColorGradePreset.allCases) { preset in
+                            Button {
+                                template.colorGrade = preset
+                            } label: {
+                                VStack(spacing: 5) {
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .fill(template.colorGrade == preset ? Color(red: 0.0, green: 0.76, blue: 1.0) : Color.white.opacity(0.12))
+                                        .frame(width: 64, height: 48)
+                                        .overlay(
+                                            Image(systemName: "camera.filters")
+                                                .foregroundStyle(template.colorGrade == preset ? .black : .white)
+                                        )
+                                    Text(preset.displayName)
+                                        .font(.caption2)
+                                        .foregroundStyle(template.colorGrade == preset ? Color(red: 0.0, green: 0.76, blue: 1.0) : .secondary)
+                                }
                             }
                         }
                     }

@@ -218,6 +218,7 @@ struct ReelTemplate: Identifiable, Codable, Hashable {
     var referenceURL: String?
     var aspectRatio: AspectRatioOption = .portrait9x16
     var colorGrade: ColorGradePreset = .original
+    var filterIntensity: Double = 1.0
     var colorAdjust: ColorAdjustSettings = .default
     var showWatermark: Bool = false
     var musicVolume: Double = 1.0

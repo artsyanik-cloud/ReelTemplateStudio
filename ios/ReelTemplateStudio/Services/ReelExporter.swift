@@ -36,6 +36,7 @@ final class ShaadiVideoInstruction: NSObject, AVVideoCompositionInstructionProto
     let transition: TransitionType
     let layout: ShotLayoutMode
     let colorGrade: ColorGradePreset
+    let filterIntensity: Double
     let colorAdjust: ColorAdjustSettings
     
     init(
@@ -47,6 +48,7 @@ final class ShaadiVideoInstruction: NSObject, AVVideoCompositionInstructionProto
         transition: TransitionType,
         layout: ShotLayoutMode,
         colorGrade: ColorGradePreset,
+        filterIntensity: Double,
         colorAdjust: ColorAdjustSettings
     ) {
         self.timeRange = timeRange
@@ -58,6 +60,7 @@ final class ShaadiVideoInstruction: NSObject, AVVideoCompositionInstructionProto
         self.transition = transition
         self.layout = layout
         self.colorGrade = colorGrade
+        self.filterIntensity = filterIntensity
         self.colorAdjust = colorAdjust
     }
 }
@@ -131,7 +134,7 @@ final class ShaadiVideoCompositor: NSObject, AVVideoCompositing {
         image = oriented.transformed(by: xform).cropped(to: cropRect(for: inst.layout, in: targetSize))
         
         // 3. Apply Color Grade Preset + Manual Color Adjust
-        image = applyColorPipeline(image, grade: inst.colorGrade, adjust: inst.colorAdjust, effect: inst.effect, size: targetSize)
+        image = applyColorPipeline(image, grade: inst.colorGrade, intensity: inst.filterIntensity, adjust: inst.colorAdjust, effect: inst.effect, size: targetSize)
         
         // 4. Transition overlays (Dissolve / Flash / Dip Black in first 0.35s)
         let transDur = min(0.35, total * 0.4)
@@ -193,6 +196,7 @@ final class ShaadiVideoCompositor: NSObject, AVVideoCompositing {
     private func applyColorPipeline(
         _ input: CIImage,
         grade: ColorGradePreset,
+        intensity: Double,
         adjust: ColorAdjustSettings,
         effect: ClipEffectType,
         size: CGSize
@@ -200,59 +204,70 @@ final class ShaadiVideoCompositor: NSObject, AVVideoCompositing {
         var img = input
         
         // Preset base look
-        switch grade {
-        case .original:
-            break
-        case .shaadiGold:
-            img = img.applyingFilter("CITemperatureAndTint", parameters: [
-                "inputNeutral": CIVector(x: 6500, y: 0),
-                "inputTargetNeutral": CIVector(x: 5200, y: 12)
-            ])
-            img = img.applyingFilter("CIColorControls", parameters: [
-                kCIInputSaturationKey: 1.15,
-                kCIInputContrastKey: 1.08
-            ])
-        case .royalFilm:
-            img = img.applyingFilter("CIPhotoEffectTransfer")
-            img = img.applyingFilter("CIColorControls", parameters: [
-                kCIInputContrastKey: 1.06
-            ])
-        case .sangeetVibrant:
-            img = img.applyingFilter("CIVibrance", parameters: ["inputAmount": 0.45])
-            img = img.applyingFilter("CIColorControls", parameters: [
-                kCIInputSaturationKey: 1.25,
-                kCIInputContrastKey: 1.10
-            ])
-        case .pastelDream:
-            img = img.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: 0.22])
-            img = img.applyingFilter("CIColorControls", parameters: [
-                kCIInputSaturationKey: 0.85,
-                kCIInputContrastKey: 0.90
-            ])
-        case .moodyCinema:
-            img = img.applyingFilter("CIPhotoEffectChrome")
-            img = img.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: -0.15])
-            img = img.applyingFilter("CIColorControls", parameters: [
-                kCIInputContrastKey: 1.18,
-                kCIInputSaturationKey: 0.85
-            ])
-        case .warmSunset:
-            img = img.applyingFilter("CITemperatureAndTint", parameters: [
-                "inputNeutral": CIVector(x: 6500, y: 0),
-                "inputTargetNeutral": CIVector(x: 4700, y: 18)
-            ])
-            img = img.applyingFilter("CIColorControls", parameters: [
-                kCIInputSaturationKey: 1.20,
-                kCIInputContrastKey: 1.05
-            ])
-        case .tealOrange:
-            img = img.applyingFilter("CIPhotoEffectProcess")
-            img = img.applyingFilter("CIColorControls", parameters: [
-                kCIInputSaturationKey: 1.18,
-                kCIInputContrastKey: 1.12
-            ])
-        case .bwClassic:
-            img = img.applyingFilter("CIPhotoEffectNoir")
+        if grade != .original && intensity > 0.01 {
+            var graded = img
+            switch grade {
+            case .original:
+                break
+            case .shaadiGold:
+                graded = graded.applyingFilter("CITemperatureAndTint", parameters: [
+                    "inputNeutral": CIVector(x: 6500, y: 0),
+                    "inputTargetNeutral": CIVector(x: 5200, y: 12)
+                ])
+                graded = graded.applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 1.15,
+                    kCIInputContrastKey: 1.08
+                ])
+            case .royalFilm:
+                graded = graded.applyingFilter("CIPhotoEffectTransfer")
+                graded = graded.applyingFilter("CIColorControls", parameters: [
+                    kCIInputContrastKey: 1.06
+                ])
+            case .sangeetVibrant:
+                graded = graded.applyingFilter("CIVibrance", parameters: ["inputAmount": 0.45])
+                graded = graded.applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 1.25,
+                    kCIInputContrastKey: 1.10
+                ])
+            case .pastelDream:
+                graded = graded.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: 0.22])
+                graded = graded.applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 0.85,
+                    kCIInputContrastKey: 0.90
+                ])
+            case .moodyCinema:
+                graded = graded.applyingFilter("CIPhotoEffectChrome")
+                graded = graded.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: -0.15])
+                graded = graded.applyingFilter("CIColorControls", parameters: [
+                    kCIInputContrastKey: 1.18,
+                    kCIInputSaturationKey: 0.85
+                ])
+            case .warmSunset:
+                graded = graded.applyingFilter("CITemperatureAndTint", parameters: [
+                    "inputNeutral": CIVector(x: 6500, y: 0),
+                    "inputTargetNeutral": CIVector(x: 4700, y: 18)
+                ])
+                graded = graded.applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 1.20,
+                    kCIInputContrastKey: 1.05
+                ])
+            case .tealOrange:
+                graded = graded.applyingFilter("CIPhotoEffectProcess")
+                graded = graded.applyingFilter("CIColorControls", parameters: [
+                    kCIInputSaturationKey: 1.18,
+                    kCIInputContrastKey: 1.12
+                ])
+            case .bwClassic:
+                graded = graded.applyingFilter("CIPhotoEffectNoir")
+            }
+            
+            if intensity >= 0.99 {
+                img = graded
+            } else {
+                img = graded.applyingFilter("CIColorMatrix", parameters: [
+                    "inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(intensity))
+                ]).composited(over: img)
+            }
         }
         
         // Manual Color Adjust sliders
@@ -377,6 +392,7 @@ final class ReelExporter {
                 transition: slot.transition,
                 layout: slot.layout,
                 colorGrade: slot.colorGradeOverride ?? template.colorGrade,
+                filterIntensity: template.filterIntensity,
                 colorAdjust: template.colorAdjust
             )
             instructions.append(inst)
