@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: reel-template-studio-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
